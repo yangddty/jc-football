@@ -278,6 +278,44 @@ h1, h2, h3, p { margin: 0; }
 .rule-name { font-weight: 600; margin-bottom: 2px; }
 .rule-desc { color: var(--muted); font-size: 12px; }
 
+/* ---------- 近期状态 ---------- */
+.form-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 0; border-bottom: 1px solid #1b2431;
+}
+.form-team {
+  flex: 0 0 76px; font-size: 13px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.form-seq { flex: 1 1 auto; display: flex; gap: 3px; flex-wrap: wrap; }
+.fq {
+  width: 17px; height: 17px; border-radius: 5px; font-size: 10px;
+  font-style: normal; display: grid; place-items: center; font-weight: 700;
+}
+.fq.W { background: #16351f; color: #4ade80; }
+.fq.D { background: #2b2f38; color: #a8b6c8; }
+.fq.L { background: #351a1c; color: #f87171; }
+.form-num {
+  flex: 0 0 62px; text-align: right; font-size: 11.5px;
+  font-variant-numeric: tabular-nums; line-height: 1.35;
+}
+.form-num span { color: #6f8aa3; font-size: 10px; }
+.muted-sm { color: #5f7186; font-size: 11px; }
+
+.h2h-line {
+  margin-top: 10px; padding: 9px 11px; border-radius: 10px;
+  background: #101a24; border: 1px solid #223547;
+  font-size: 12px; color: #b7cbe0; line-height: 1.55;
+}
+.verdict {
+  margin-top: 8px; padding: 10px 12px; border-radius: 10px;
+  font-size: 12.5px; font-weight: 600; line-height: 1.5;
+}
+.verdict.good { background: #0f2417; border: 1px solid #2a6b3c; color: #6ee7a0; }
+.verdict.warn { background: #2a2110; border: 1px solid #6b5218; color: #fbbf24; }
+.verdict.bad { background: #2a1518; border: 1px solid #6b2a2a; color: #f87171; }
+.verdict.neutral { background: #161d26; border: 1px solid var(--line); color: #9fb2c9; }
+
 /* ---------- tabbar ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
@@ -817,8 +855,9 @@ h1, h2, h3, p { margin: 0; }
     return items;
   }
 
-  function analyse(match, league, prev) {
+  function analyse(match, league, prev, ctx) {
     const view = buildView(match, league);
+    ctx = ctx || {};
     const had = match.had || {};
     const hhad = match.hhad || {};
     const line = view.line;
@@ -993,6 +1032,57 @@ h1, h2, h3, p { margin: 0; }
       checks.R93 = { label: '异动追踪', pass: false, text: '无历史快照' };
     }
 
+    // ===== 近期战绩 / 交锋（R13 / R14 / R224 / R133）=====
+    const hf = ctx.homeForm, af = ctx.awayForm, h2 = ctx.h2h;
+    const FORM_MIN = 4;
+
+    if (hf && hf.n >= FORM_MIN) {
+      const wr = hf.winRate;
+      const desc = '主队近' + hf.n + '场 ' + hf.w + '胜' + hf.d + '平' + hf.l + '负（进' + hf.gf + '失' + hf.ga + '，胜率' + pct(wr) + '）';
+      if (wr >= 0.6) add('R13', '近况强势', 'h', 0.9, desc + ' → 状态在线');
+      else if (wr <= 0.3) add('R13', '近况低迷', 'h', -0.9, desc + ' → 状态不佳');
+      if (hf.seq.length >= 3 && hf.seq[0] === 'L' && hf.seq[1] === 'L' && hf.seq[2] === 'L') {
+        add('R133', '三连败触底', 'h', 0.4, '主队近 3 场全败，按 R133 存在触底反弹加成');
+      } else if (hf.seq.length >= 3 && hf.seq[0] === 'W' && hf.seq[1] === 'W' && hf.seq[2] === 'W') {
+        add('R133', '三连胜松懈', 'h', -0.3, '主队近 3 场全胜，按 R133 提防骄傲松懈');
+      }
+    }
+    if (af && af.n >= FORM_MIN) {
+      const wr = af.winRate;
+      const desc = '客队近' + af.n + '场 ' + af.w + '胜' + af.d + '平' + af.l + '负（进' + af.gf + '失' + af.ga + '，胜率' + pct(wr) + '）';
+      if (wr >= 0.6) add('R13', '客队近况强势', 'a', 0.9, desc + ' → 状态在线');
+      else if (wr <= 0.3) add('R13', '客队近况低迷', 'a', -0.9, desc + ' → 状态不佳');
+      if (af.seq.length >= 3 && af.seq[0] === 'L' && af.seq[1] === 'L' && af.seq[2] === 'L') {
+        add('R133', '客队三连败触底', 'a', 0.4, '客队近 3 场全败，按 R133 存在触底反弹加成');
+      } else if (af.seq.length >= 3 && af.seq[0] === 'W' && af.seq[1] === 'W' && af.seq[2] === 'W') {
+        add('R133', '客队三连胜松懈', 'a', -0.3, '客队近 3 场全胜，按 R133 提防骄傲松懈');
+      }
+    }
+    if (h2 && h2.n >= 3) {
+      if (h2.hw >= 3 && h2.hw - h2.aw >= 2) {
+        add('R224', '交锋碾压', 'h', 1.2,
+          '近 ' + h2.n + ' 次交锋 主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负 → 交锋碾压（R224 优先级高于场景假设）');
+      } else if (h2.aw >= 3 && h2.aw - h2.hw >= 2) {
+        add('R224', '交锋碾压（客）', 'a', 1.2,
+          '近 ' + h2.n + ' 次交锋 主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负 → 客队交锋碾压');
+      } else if (h2.hw >= 2 && h2.hw > h2.aw) {
+        add('R14', '交锋占优', 'h', 0.5, '近 ' + h2.n + ' 次交锋主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负（辅助信号）');
+      } else if (h2.aw >= 2 && h2.aw > h2.hw) {
+        add('R14', '交锋占优（客）', 'a', 0.5, '近 ' + h2.n + ' 次交锋主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负（辅助信号）');
+      }
+    }
+
+    const formText = (f, name) => f
+      ? name + ' 近' + f.n + '场 ' + f.w + '胜' + f.d + '平' + f.l + '负 · 进' + f.gf + '失' + f.ga + ' · ' + f.seq.join('')
+      : name + ' 无近期数据';
+    checks.R13 = { label: '近况', pass: !!(hf || af), text: formText(hf, '主队') + '；' + formText(af, '客队') };
+    checks.R14 = {
+      label: '交锋', pass: !!(h2 && h2.n),
+      text: (h2 && h2.n)
+        ? '近 ' + h2.n + ' 次 主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负' + (h2.last ? '（最近 ' + h2.last.score + '）' : '')
+        : '可查区间内无交锋记录'
+    };
+
     // 方向打分
     const cand = [];
     function push(side, label, odds, p, marketP, kind) {
@@ -1066,7 +1156,8 @@ h1, h2, h3, p { margin: 0; }
     const tag = pick ? (pick.score >= 6.5 ? '推荐' : (pick.score >= 5.0 ? '观察' : '回避')) : '回避';
 
     return { view: view, signals: signals, candidates: cand, pick: pick, alt: alt,
-      checks: checks, blocked: blocked, notes: notes, crush: crush, risk: risk, tag: tag };
+      checks: checks, blocked: blocked, notes: notes, crush: crush, risk: risk, tag: tag,
+      form: { home: hf || null, away: af || null, h2h: h2 || null } };
   }
 
   // ===================== 串关 =====================
@@ -1074,6 +1165,8 @@ h1, h2, h3, p { margin: 0; }
   const ANCHOR_SCORE = 8.0;
   const ANCHOR_SIDES = ['h', 'a', 'lh'];
   const MAX_SAME_SIDE = 2;
+  const MIN_LEGS = 4;
+  const MAX_LEGS = 6;
 
   function fmtLine(v) { return (v > 0 ? '+' : '') + v; }
   function pct(x, d) { return (x * 100).toFixed(d || 0) + '%'; }
@@ -1113,15 +1206,25 @@ h1, h2, h3, p { margin: 0; }
     return [odds, prob];
   }
 
-  function search(cands, size, objective, exclude, allowShare, limit) {
+  /* 在候选中挑 size 关组合：
+   * objective(odds, prob) 越大越好；onlyIf(odds, prob) 为硬门槛。
+   * exclude 为需避开的 matchId；allowShare 允许共用的腿数。 */
+  function search(cands, size, objective, onlyIf, exclude, allowShare, limit) {
     const shared = new Set(exclude || []);
-    const pool = cands.filter(c => !shared.has(c.matchId)).slice(0, limit || 14);
+    let pool = cands.filter(c => !shared.has(c.matchId));
+    if (pool.length < size && allowShare > 0) {
+      pool = cands.slice(0, limit || 20);
+    }
+    pool = pool.slice(0, limit || 20);
     let best = null;
     for (const combo of combos(pool, size)) {
       if (!legsOk(combo)) continue;
-      const nShared = combo.filter(c => shared.has(c.matchId)).length;
-      if (nShared > (allowShare || 0)) continue;
+      if (allowShare !== undefined) {
+        const nShared = combo.filter(c => shared.has(c.matchId)).length;
+        if (nShared > allowShare) continue;
+      }
       const st = stats(combo);
+      if (onlyIf && !onlyIf(st[0], st[1])) continue;
       const val = objective(st[0], st[1]);
       if (!best || val > best[0]) best = [val, combo];
     }
@@ -1138,14 +1241,15 @@ h1, h2, h3, p { margin: 0; }
       text = '锚定腿 ' + anchor.num + ' ' + anchor.label + ' ' + anchor.odds + ' · ' + anchor.score + ' 分' +
         (ok ? '' : '（未达 8 分，已降级组单）');
     } else {
-      text = '无「胜/让胜 + 赔率≥1.60」的腿，最高分 ' + anchor.num + ' ' + anchor.label + ' ' + anchor.score + ' 分（未达 8 分）';
+      text = '无「胜/让胜 + 赔率≥1.60」的腿，最高分 ' + anchor.num + ' ' + anchor.label + ' ' + anchor.score + ' 分';
     }
     return {
       R157: { pass: ok, warn: true, text: text },
       R117: { pass: ld / legs.length <= 0.5, text: '让平 ' + ld + '/' + legs.length + ' 腿' },
       R154: { pass: ld <= 2, text: '让平 ≤2 条 / 不作锚定' },
       R108: { pass: new Set(legs.map(l => l.matchId)).size === legs.length, text: '同场不重复' },
-      R19: { pass: legs.length <= 4, text: legs.length + ' 关' },
+      R19: { pass: legs.length >= MIN_LEGS && legs.length <= MAX_LEGS,
+             text: legs.length + ' 关（要求 ' + MIN_LEGS + '-' + MAX_LEGS + ' 关）' },
       R18: { pass: legs.every(l => l.odds >= 1.25), text: '无超低赔率腿' }
     };
   }
@@ -1165,7 +1269,7 @@ h1, h2, h3, p { margin: 0; }
     const used = new Set();
 
     function add(name, legs, kind, share) {
-      if (!legs || !legs.length) return;
+      if (!legs || legs.length < Math.min(MIN_LEGS, 2)) return;
       const st = stats(legs);
       const stake = Math.round(stakeTotal * share / 5) * 5;
       slips.push({
@@ -1176,22 +1280,38 @@ h1, h2, h3, p { margin: 0; }
       });
     }
 
-    const legsA = search(pool.filter(l => l.odds >= 1.45 && l.side !== 'ld'), 2, (o, p) => p, null, 0, 10);
-    if (legsA) { add('A 串 · 稳组（2串1）', legsA, 'steady', 0.5); legsA.forEach(l => used.add(l.matchId)); }
+    const enough = pool.length >= MIN_LEGS;
 
-    let legsB = search(pool.filter(l => l.odds >= 1.50), 3, (o, p) => p, used, 0);
-    if (!legsB) legsB = search(pool.filter(l => l.odds >= 1.45), 3, (o, p) => p, used, 0);
-    if (legsB) add('B 串 · 搏组（3串1）', legsB, 'bold', 0.3);
+    if (enough) {
+      // A 稳组：4 关，命中率最高，但总赔率不得低于 3.0
+      let legsA = search(pool, 4, (o, p) => p, (o, p) => o >= 3.0, null, 0, 20);
+      if (!legsA) legsA = search(pool, 4, (o, p) => p, (o, p) => o >= 2.5, null, 0, 20);
+      if (!legsA) legsA = search(pool, 4, (o, p) => p, null, null, 0, 20);
+      if (legsA) {
+        add('A 串 · 稳组（4串1）', legsA, 'steady', 0.5);
+        legsA.forEach(l => used.add(l.matchId));
+      }
 
-    const usedC = new Set([...used, ...(legsB || []).map(l => l.matchId)]);
-    let legsC = null;
-    for (const size of [4, 3]) {
-      legsC = search(pool, size, (o, p) => (p >= 0.05 ? o : -1), usedC, 1, 18);
-      if (legsC) break;
+      // B 搏组：5 关，命中率最高，总赔率 ≥ 8
+      const poolB = pool.filter(l => l.odds >= 1.45);
+      let legsB = search(poolB, 5, (o, p) => p, (o, p) => o >= 8, used, 0, 18);
+      if (!legsB) legsB = search(poolB, 5, (o, p) => p, (o, p) => o >= 6, used, 1, 18);
+      if (!legsB) legsB = search(pool, 5, (o, p) => p, null, used, 1, 18);
+      if (legsB) add('B 串 · 搏组（5串1）', legsB, 'bold', 0.3);
+
+      // C 高赔：6 关，在命中率 ≥2% 的前提下最大化赔率
+      const usedC = new Set([...used, ...(legsB || []).map(l => l.matchId)]);
+      let legsC = search(pool, 6, (o, p) => o, (o, p) => p >= 0.02, usedC, 1, 18);
+      if (!legsC) legsC = search(pool, 6, (o, p) => o, (o, p) => p >= 0.01, usedC, 2, 18);
+      if (!legsC) legsC = search(pool, 5, (o, p) => o, null, usedC, 2, 18);
+      if (legsC) add('C 串 · 高赔组（' + legsC.length + '串1）', legsC, 'value', 0.2);
+    } else if (pool.length >= 2) {
+      // 场次不够时降级组单，并如实标注
+      const legs = pool.slice(0, Math.min(MAX_LEGS, pool.length));
+      add('串关（当日仅 ' + legs.length + ' 场可用）', legs, 'steady', 0.8);
     }
-    if (legsC) add('C 串 · 高赔组（' + legsC.length + '串1）', legsC, 'value', 0.2);
 
-    // R154 让平限流
+    // R154 让平全天限流
     const lds = [];
     for (const s of slips) for (const l of s.legs) if (l.side === 'ld') lds.push(l);
     if (lds.length > 2) {
@@ -1212,7 +1332,7 @@ h1, h2, h3, p { margin: 0; }
       stakeTotal: outSlips.reduce((a, s) => a + s.stake, 0),
       evTotal: round(outSlips.reduce((a, s) => a + s.ev, 0), 2),
       returnTotal: round(outSlips.reduce((a, s) => a + s.returnIfHit, 0), 2),
-      note: '3 关以上数学期望为负（R19），B/C 串属搏冷仓位，请控制单注金额；串关返还率约 65%-75%。'
+      note: '按你的设置组 4-6 关：稳单保证总赔率 ≥3，搏单 ≥8。关数越多返还率越低（4 关约 68%，6 关约 60%），请按仓位控制。'
     };
     return { slips: outSlips, summary: summary, singles: singles.slice(0, 4) };
   }
@@ -1239,6 +1359,262 @@ h1, h2, h3, p { margin: 0; }
 
 </script>
 <script>
+/* 近期战绩索引：抓直播吧公开比分数据（bifen4pc.qiumibao.com），
+ * 在浏览器本地建 75 天比赛索引，供「近10场 / 交锋」分析使用。
+ * 每天只补抓缺失日期，数据压缩后约 80KB/天，缓存进 localStorage。
+ *
+ * 队名匹配策略（跨站音译差异大，如 比勒费尔德 / 比勒菲尔德）：
+ *   1. 完全匹配（去空格标点、去俱乐部后缀）
+ *   2. 包含匹配（"德累斯顿" ⊂ "德累斯顿迪纳摩"），排除二队/青年队/女足
+ *   3. 编辑距离 1（尔/耳、费/菲），且长度≥4，多个候选时放弃
+ */
+(function (root) {
+  'use strict';
+
+  const BASE = 'https://bifen4pc.qiumibao.com/json/';
+  const SUFFIX = '/list.htm';
+  const LS_META = 'jc_hist_meta_v1';
+  const LS_DAY = 'jc_hist_day_v1_';
+  const SPAN = 75;
+  const CONCURRENCY = 6;
+  const RESERVE = /(U\d{1,2}|B队|二队|女足|女队|青年|预备|后备|少年|学院|室内)/;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function dstr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+  function daysBack(n) {
+    const out = [];
+    const now = new Date();
+    for (let i = 1; i <= n; i++) out.push(dstr(new Date(now.getTime() - i * 86400000)));
+    return out;
+  }
+
+  function lsGet(k, dflt) {
+    try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : dflt; }
+    catch (e) { return dflt; }
+  }
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+    catch (e) { return false; }
+  }
+
+  function normName(s) {
+    return String(s || '')
+      .replace(/[\s·．.\-—–()（）【】\[\]]/g, '')
+      .replace(/(足球俱乐部|俱乐部|足球队|足球会)$/g, '')
+      .toUpperCase();
+  }
+
+  function lev(a, b) {
+    if (a === b) return 0;
+    const m = a.length, n = b.length;
+    if (!m || !n) return Math.max(m, n);
+    if (Math.abs(m - n) > 2) return 9;
+    let prev = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[n];
+  }
+
+  function parseDay(text, date) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return []; }
+    const rows = [];
+    for (const m of ((data && data.list) || [])) {
+      if (m.type !== 'football') continue;
+      const hs = parseInt(m.home_score, 10);
+      const vs = parseInt(m.visit_score, 10);
+      if (isNaN(hs) || isNaN(vs)) continue;
+      if (!m.home_team || !m.visit_team) continue;
+      rows.push([date, m.home_team, m.visit_team, hs, vs]);
+    }
+    return rows;
+  }
+
+  async function fetchDay(date) {
+    const res = await fetch(BASE + date + SUFFIX, { cache: 'force-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return parseDay(await res.text(), date);
+  }
+
+  async function ensure(onProgress) {
+    const meta = lsGet(LS_META, { days: {} });
+    const want = daysBack(SPAN);
+    const missing = [], cachedDays = [];
+    for (const d of want) {
+      if (meta.days && meta.days[d] > 0) cachedDays.push(d);
+      else missing.push(d);
+    }
+    let done = 0;
+    const total = missing.length;
+    if (total && onProgress) onProgress(0, total);
+    const fresh = {};
+
+    for (let i = 0; i < missing.length; i += CONCURRENCY) {
+      const batch = missing.slice(i, i + CONCURRENCY);
+      await Promise.all(batch.map(async d => {
+        try {
+          fresh[d] = await fetchDay(d);
+          meta.days[d] = fresh[d].length || 1;
+        } catch (e) {
+          meta.days[d] = -1;
+        } finally {
+          done++;
+          if (onProgress) onProgress(done, total);
+        }
+      }));
+      for (const d of Object.keys(fresh)) lsSet(LS_DAY + d, fresh[d]);
+      lsSet(LS_META, meta);
+    }
+
+    const rows = [];
+    for (const d of want) {
+      const day = fresh[d] || (meta.days[d] > 0 ? lsGet(LS_DAY + d, null) : null);
+      if (day && day.length) for (const r of day) rows.push(r);
+    }
+    return { rows: rows, meta: { days: want.length, missing: total, cached: cachedDays.length } };
+  }
+
+  // name -> games ；同时按首字建倒排，供模糊匹配
+  function buildIndex(rows) {
+    const byName = new Map();
+    const byFirst = new Map();
+    const push = (key, g) => {
+      if (RESERVE.test(key)) return;
+      if (!byName.has(key)) {
+        byName.set(key, []);
+        const f = key[0];
+        if (!byFirst.has(f)) byFirst.set(f, []);
+        byFirst.get(f).push(key);
+      }
+      byName.get(key).push(g);
+    };
+    for (const r of rows) {
+      const game = { date: r[0], home: r[1], away: r[2], hs: r[3], vs: r[4] };
+      const hk = normName(r[1]), ak = normName(r[2]);
+      if (hk) push(hk, Object.assign({ side: 'h' }, game));
+      if (ak) push(ak, Object.assign({ side: 'a' }, game));
+    }
+    return { byName: byName, byFirst: byFirst };
+  }
+
+  function isSubseq(short, long) {
+    let i = 0;
+    for (let j = 0; j < long.length && i < short.length; j++) {
+      if (long[j] === short[i]) i++;
+    }
+    return i === short.length;
+  }
+
+  function resolveName(index, raw) {
+    const k = normName(raw);
+    if (!k || k.length < 2) return null;
+    if (index.byName.has(k)) return k;
+
+    const pool = [];
+    for (const key of (index.byFirst.get(k[0]) || [])) {
+      if (key === k) return key;
+      if (k.length >= 3 && (key.includes(k) || k.includes(key))) { pool.push([key, 0]); continue; }
+      const short = k.length <= key.length ? k : key;
+      const long = k.length <= key.length ? key : k;
+      if (short.length >= 4 && long.length - short.length <= 2 && isSubseq(short, long)) {
+        pool.push([key, 1]);
+        continue;
+      }
+      if (k.length >= 4 && key.length >= 4 && lev(k, key) <= 1) pool.push([key, 2]);
+    }
+    if (!pool.length) return null;
+    pool.sort((a, b) => a[1] - b[1]);
+    const best = pool.filter(p => p[1] === pool[0][1]);
+    return best.length === 1 ? best[0][0] : null;
+  }
+
+  function lookup(index, names) {
+    for (const n of names) {
+      const key = resolveName(index, n);
+      if (key) return index.byName.get(key);
+    }
+    return null;
+  }
+
+  function summarize(games) {
+    const n = games.length;
+    if (!n) return null;
+    let w = 0, d = 0, l = 0, gf = 0, ga = 0;
+    const seq = [];
+    for (const g of games) {
+      const mine = g.side === 'h' ? g.hs : g.vs;
+      const theirs = g.side === 'h' ? g.vs : g.hs;
+      gf += mine; ga += theirs;
+      if (mine > theirs) { w++; seq.push('W'); }
+      else if (mine === theirs) { d++; seq.push('D'); }
+      else { l++; seq.push('L'); }
+    }
+    return { n: n, w: w, d: d, l: l, gf: gf, ga: ga, winRate: w / n, seq: seq,
+      avgFor: gf / n, avgAgainst: ga / n };
+  }
+
+  function formOf(index, names, limit) {
+    limit = limit || 10;
+    const games = lookup(index, names);
+    if (!games || !games.length) return null;
+    const sorted = games.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+    const s = summarize(sorted);
+    s.games = sorted.map(g => ({ date: g.date, home: g.home, away: g.away, hs: g.hs, vs: g.vs }));
+    return s;
+  }
+
+  function h2hOf(index, homeNames, awayNames, limit) {
+    limit = limit || 6;
+    const mine = lookup(index, homeNames);
+    if (!mine || !mine.length) return { n: 0 };
+    let awayKey = null;
+    for (const n of awayNames) { awayKey = resolveName(index, n); if (awayKey) break; }
+    const awaySet = new Set(awayNames.map(normName));
+    const meet = [];
+    for (const g of mine) {
+      const otherRaw = g.side === 'h' ? g.away : g.home;
+      const other = normName(otherRaw);
+      let hit = awaySet.has(other) || (awayKey && other === awayKey);
+      if (!hit) {
+        for (const k of awaySet) {
+          if (k.length >= 3 && (other.includes(k) || k.includes(other))) { hit = true; break; }
+        }
+      }
+      if (hit) meet.push(g);
+    }
+    if (!meet.length) return { n: 0 };
+    const sorted = meet.sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+    let hw = 0, dd = 0, aw = 0;
+    for (const g of sorted) {
+      const mineScore = g.side === 'h' ? g.hs : g.vs;
+      const theirs = g.side === 'h' ? g.vs : g.hs;
+      if (mineScore > theirs) hw++;
+      else if (mineScore === theirs) dd++;
+      else aw++;
+    }
+    return {
+      n: sorted.length, hw: hw, d: dd, aw: aw,
+      last: sorted[0] ? { date: sorted[0].date, score: sorted[0].hs + '-' + sorted[0].vs,
+                          home: sorted[0].home, away: sorted[0].away } : null,
+      games: sorted.map(g => ({ date: g.date, home: g.home, away: g.away, hs: g.hs, vs: g.vs }))
+    };
+  }
+
+  root.JCHistory = {
+    ensure: ensure, buildIndex: buildIndex, formOf: formOf, h2hOf: h2hOf,
+    normName: normName, parseDay: parseDay, resolveName: resolveName
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 /* 竞彩预测台 · 纯前端界面
  * 直接抓体彩官方接口，无服务器。数据缓存在 localStorage。
  */
@@ -1254,7 +1630,8 @@ h1, h2, h3, p { margin: 0; }
 
   const S = {
     date: todayStr(), stake: 100, data: null, raw: [], filter: 'all', tab: 'today',
-    loading: false, source: '', fetchedAt: '', warning: ''
+    loading: false, source: '', fetchedAt: '', warning: '',
+    histIndex: null, histMsg: '', histLoading: false
   };
 
   // ---------------- helpers ----------------
@@ -1315,6 +1692,8 @@ h1, h2, h3, p { margin: 0; }
       leagueAll: m.leagueAllName || '',
       home: m.homeTeamAbbName || '',
       away: m.awayTeamAbbName || '',
+      homeAll: m.homeTeamAllName || '',
+      awayAll: m.awayTeamAllName || '',
       homeRank: String(m.homeRank || '').replace(/[[\]]/g, ''),
       awayRank: String(m.awayRank || '').replace(/[[\]]/g, ''),
       had: { h: numOrNull(had.h), d: numOrNull(had.d), a: numOrNull(had.a) },
@@ -1377,6 +1756,7 @@ h1, h2, h3, p { margin: 0; }
 
   function computeDay(matches, prevSnap) {
     const rows = [];
+    const hist = S.histIndex;
     for (const m of matches) {
       const lg = E.leagueInfo(m.league);
       let prev = null;
@@ -1384,7 +1764,18 @@ h1, h2, h3, p { margin: 0; }
         const it = prevSnap.items[m.matchId];
         prev = { ts: prevSnap.ts, line: it.line, had: it.had, hhad: it.hhad };
       }
-      const a = E.analyse(m, lg, prev);
+      let ctx = {};
+      if (hist && window.JCHistory) {
+        const H = window.JCHistory;
+        const hNames = [m.homeAll, m.home].filter(Boolean);
+        const aNames = [m.awayAll, m.away].filter(Boolean);
+        ctx = {
+          homeForm: H.formOf(hist, hNames, 10),
+          awayForm: H.formOf(hist, aNames, 10),
+          h2h: H.h2hOf(hist, hNames, aNames, 6)
+        };
+      }
+      const a = E.analyse(m, lg, prev, ctx);
       const v = a.view;
       rows.push({
         id: m.matchId, num: m.matchNumStr, date: m.matchDate, time: m.matchTime,
@@ -1396,7 +1787,8 @@ h1, h2, h3, p { margin: 0; }
         lambda: { h: v.lambdaHome, a: v.lambdaAway },
         pick: a.pick, alt: a.alt, tag: a.tag,
         signals: a.signals, checks: a.checks, notes: a.notes,
-        risk: a.risk, crush: a.crush, prev: prev, entropy: v.entropy
+        risk: a.risk, crush: a.crush, prev: prev, entropy: v.entropy,
+        form: a.form
       });
     }
     rows.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
@@ -1474,6 +1866,7 @@ h1, h2, h3, p { margin: 0; }
       S.loading = false;
       btn.classList.remove('spin');
     }
+    if (S.raw && S.raw.length) startHistory();
   }
 
   // ---------------- render ----------------
@@ -1491,9 +1884,35 @@ h1, h2, h3, p { margin: 0; }
     const bits = [];
     if (S.warning) bits.push(S.warning);
     if (S.source === 'cache') bits.push('数据为上次抓取结果，点右上角刷新可重试');
+    if (S.histMsg) bits.push(S.histMsg);
     if (!bits.length) { el.hidden = true; return; }
     el.innerHTML = bits.map(esc).join('<br>');
     el.hidden = false;
+  }
+
+  // 后台加载近 75 天比赛索引，完成后重算一次
+  async function startHistory() {
+    if (!window.JCHistory || S.histLoading || S.histIndex) return;
+    S.histLoading = true;
+    try {
+      const idx = await window.JCHistory.ensure(function (done, total) {
+        S.histMsg = total ? ('正在加载近期战绩 ' + done + '/' + total + '（首次较慢，之后走缓存）') : '';
+        renderBanner();
+      });
+      S.histIndex = window.JCHistory.buildIndex(idx.rows);
+      S.histMsg = '';
+      if (S.raw && S.raw.length) {
+        const snaps = readSnaps(S.date);
+        S.data = computeDay(S.raw, snaps.length ? snaps[0] : null);
+        renderAll();
+      }
+      if (idx.rows.length) toast('近期战绩已加载：' + idx.rows.length + ' 场');
+    } catch (e) {
+      S.histMsg = '近期战绩加载失败：' + ((e && e.message) || e);
+      renderBanner();
+    } finally {
+      S.histLoading = false;
+    }
   }
 
   function renderStats() {
@@ -1678,6 +2097,59 @@ h1, h2, h3, p { margin: 0; }
   }
 
   // ---------------- sheet ----------------
+  // 近期状态 + 交锋 + 规则判定
+  function formSection(m) {
+    const fm = m.form || {};
+    const fh = fm.home, fa = fm.away, h2 = fm.h2h;
+    if (!fh && !fa) {
+      return '<div class="d-section">近期状态与交锋</div>' +
+        '<div class="note">' + (S.histLoading ? '战绩数据加载中…（首次打开需抓取约 75 天比分）' : '暂无可匹配的战绩数据') + '</div>';
+    }
+    const seqHtml = f => f && f.seq.length
+      ? f.seq.slice(0, 10).reverse().map(c => '<i class="fq ' + c + '">' + c + '</i>').join('')
+      : '<span class="muted-sm">无</span>';
+    const row = (name, f) => '<div class="form-row">' +
+      '<div class="form-team">' + esc(name) + '</div>' +
+      '<div class="form-seq">' + seqHtml(f) + '</div>' +
+      '<div class="form-num">' + (f ? f.w + '胜' + f.d + '平' + f.l + '负<br><span>进' + f.gf + '失' + f.ga + '</span>' : '—') + '</div>' +
+      '</div>';
+
+    const p = m.pick;
+    const fam = s => (s === 'h' || s === 'lh') ? 'h' : ((s === 'a' || s === 'la') ? 'a' : 'd');
+    const pf = p ? fam(p.side) : null;
+    let net = 0;
+    const bullets = [];
+    for (const s of (m.signals || [])) {
+      if (s.rule !== 'R13' && s.rule !== 'R14' && s.rule !== 'R224' && s.rule !== 'R133') continue;
+      bullets.push(s);
+      if (!pf) continue;
+      if (fam(s.side) === pf) net += s.pts;
+      else if (fam(s.side) !== 'd') net -= s.pts;
+    }
+    const enough = !!(fh && fa);
+    let verdict, cls;
+    if (!p) { verdict = '无可选方向'; cls = 'neutral'; }
+    else if (!enough) { verdict = '战绩样本不足，未参与方向判定'; cls = 'neutral'; }
+    else if (net >= 1.2) { verdict = '近况与交锋明显支持「' + p.label + '」'; cls = 'good'; }
+    else if (net >= 0.4) { verdict = '近况与交锋略微支持「' + p.label + '」'; cls = 'good'; }
+    else if (net <= -1.2) { verdict = '近况与交锋与「' + p.label + '」相反，谨慎'; cls = 'bad'; }
+    else if (net <= -0.4) { verdict = '近况与交锋略不利于「' + p.label + '」'; cls = 'warn'; }
+    else { verdict = '近况与交锋中性，未改变方向'; cls = 'neutral'; }
+
+    const h2Text = (h2 && h2.n)
+      ? '近 ' + h2.n + ' 次交锋：主队 ' + h2.hw + '胜' + h2.d + '平' + h2.aw + '负' +
+        (h2.last ? '（最近 ' + h2.last.date.slice(5) + ' ' + h2.last.home + ' ' + h2.last.score + ' ' + h2.last.away + '）' : '')
+      : '可查区间内两队无交锋记录';
+
+    return '<div class="d-section">近期状态（近 10 场，左旧右新）</div>' +
+      row(m.home, fh) + row(m.away, fa) +
+      '<div class="h2h-line">⚔ ' + esc(h2Text) + '</div>' +
+      '<div class="verdict ' + cls + '">判定：' + esc(verdict) + (p ? '（净 ' + (net >= 0 ? '+' : '') + net.toFixed(1) + ' 分）' : '') + '</div>' +
+      (bullets.length
+        ? '<div class="note">' + bullets.map(s => '<b>' + esc(s.rule) + '</b> ' + esc(s.text)).join('<br>') + '</div>'
+        : '<div class="note">未触发近况/交锋类规则（样本不足 4 场或无交锋）</div>');
+  }
+
   function openSheet(id) {
     const m = (S.data.matches || []).find(x => x.id === id);
     if (!m) return;
@@ -1735,6 +2207,8 @@ h1, h2, h3, p { margin: 0; }
         '<span>λ ' + Number(m.lambda.h).toFixed(2) + ' / ' + Number(m.lambda.a).toFixed(2) + '</span>' +
       '</div>' +
 
+      formSection(m) +
+
       '<div class="d-section">让球盘（' + (m.line > 0 ? '受让' : '让') + ' ' + Math.abs(m.line) + ' 球）</div>' +
       '<div class="odds3">' +
         '<div class="oi"><b>' + od(m.odds.hhad.h) + '</b><span>让胜 ' + pct(m.letProbs.h) + '</span></div>' +
@@ -1775,7 +2249,7 @@ h1, h2, h3, p { margin: 0; }
     ['R9', '让步不足', '热门只让平手/受让 → 不看好强队'],
     ['R11', '主场优势', '按联赛主胜率加权'],
     ['R18', '值博率', '赔率 <1.60 不作锚定腿'],
-    ['R19', '串关陷阱', '串关 2-4 关，3 关以上标注期望为负'],
+    ['R19', '串关关数', '按你的设置组 4-6 关；关数越多返还率越低（4 关约 68%，6 关约 60%）'],
     ['R45 / R201', '让球结算', '净胜球制，让平=精确净胜 N 球，赢 1 球≠让负'],
     ['R46', '大小球锚定', '大 2.5 概率 ≥60% / ≤40% 决定比分池'],
     ['R50', '公平盘', '模型净胜球 vs 实际让球线，浅开/深开折价'],
