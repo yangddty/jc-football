@@ -250,8 +250,12 @@ h1, h2, h3, p { margin: 0; }
 .ck.fail { background: #241a10; color: #d8a55a; border-color: #4a3818; }
 .ck.warn { background: #241a10; color: #d8a55a; border-color: #4a3818; }
 
-.slip-warn {
-  margin-top: 8px; font-size: 11px; line-height: 1.55; color: #d8a55a;
+.slip-note {
+  margin-top: 8px; font-size: 11px; color: var(--muted);
+}
+.tag.已开赛 { background: #20262e; color: #7d8b9c; border: 1px solid #2c3644; }
+
+.slip-warn {  margin-top: 8px; font-size: 11px; line-height: 1.55; color: #d8a55a;
   background: #1d1710; border: 1px solid #3d2f16; border-radius: 8px; padding: 7px 9px;
 }
 
@@ -1254,12 +1258,25 @@ h1, h2, h3, p { margin: 0; }
     };
   }
 
-  function buildParlay(rows, stakeTotal) {
+  function buildParlay(rows, stakeTotal, nowMs) {
     stakeTotal = stakeTotal || 100;
+    const now = nowMs || Date.now();
+    const BUFFER = 20 * 60 * 1000;   // 距开赛不足 20 分钟的场次无法下注
+
+    function kickoff(r) {
+      const t = (r.time || '00:00:00');
+      return Date.parse(r.date + 'T' + (t.length === 5 ? t + ':00' : t) + '+08:00');
+    }
+    function bettable(r) {
+      const k = kickoff(r);
+      return !isNaN(k) && (k - now) > BUFFER;
+    }
+
     const pool = [], singles = [];
     for (const row of rows) {
       const p = row.pick;
       if (!p) continue;
+      if (!bettable(row)) continue;                 // 已开赛/即将开赛，剔除
       const leg = legOf(row, p);
       if (p.score >= MIN_LEG_SCORE) pool.push(leg);
       else if (p.score >= 4.5) singles.push(leg);
@@ -1268,47 +1285,46 @@ h1, h2, h3, p { margin: 0; }
     const slips = [];
     const used = new Set();
 
-    function add(name, legs, kind, share) {
-      if (!legs || legs.length < Math.min(MIN_LEGS, 2)) return;
+    function add(name, legs, kind, stake) {
+      if (!legs || legs.length < MIN_LEGS) return;
       const st = stats(legs);
-      const stake = Math.round(stakeTotal * share / 5) * 5;
+      const money = Math.max(2, Math.round(stake / 2) * 2);   // 体彩一注 2 元，必须偶数
       slips.push({
         name: name, kind: kind, legs: legs,
-        oddsProduct: round(st[0], 2), prob: round(st[1], 4), stake: stake,
-        returnIfHit: round(stake * st[0], 2), ev: round(stake * st[1] * st[0], 2),
+        oddsProduct: round(st[0], 2), prob: round(st[1], 4), stake: money,
+        unit: 2, notes: 1,
+        returnIfHit: round(money * st[0], 2), ev: round(money * st[1] * st[0], 2),
         evPct: round(st[1] * st[0] - 1, 4), checks: slipChecks(legs)
       });
     }
 
-    const enough = pool.length >= MIN_LEGS;
+    if (pool.length >= MIN_LEGS) {
+      // A 稳组：5 关 / 6 关两档，命中率优先，总赔率分别 ≥3.2 / ≥4.0
+      let a5 = search(pool, 5, (o, p) => p, (o, p) => o >= 3.2, used, 0, 18);
+      if (!a5) a5 = search(pool, 5, (o, p) => p, null, used, 0, 18);
+      if (a5) { add('A 串 · 稳组（5串1）', a5, 'steady', stakeTotal * 0.30); a5.forEach(l => used.add(l.matchId)); }
 
-    if (enough) {
-      // A 稳组：4 关，命中率最高，但总赔率不得低于 3.0
-      let legsA = search(pool, 4, (o, p) => p, (o, p) => o >= 3.0, null, 0, 20);
-      if (!legsA) legsA = search(pool, 4, (o, p) => p, (o, p) => o >= 2.5, null, 0, 20);
-      if (!legsA) legsA = search(pool, 4, (o, p) => p, null, null, 0, 20);
-      if (legsA) {
-        add('A 串 · 稳组（4串1）', legsA, 'steady', 0.5);
-        legsA.forEach(l => used.add(l.matchId));
-      }
+      let a6 = search(pool, 6, (o, p) => p, (o, p) => o >= 4.0, null, 0, 18);
+      if (!a6) a6 = search(pool, 6, (o, p) => p, null, null, 0, 18);
+      if (a6) { add('A 串 · 稳组（6串1）', a6, 'steady', stakeTotal * 0.25); a6.forEach(l => used.add(l.matchId)); }
 
-      // B 搏组：5 关，命中率最高，总赔率 ≥ 8
-      const poolB = pool.filter(l => l.odds >= 1.45);
-      let legsB = search(poolB, 5, (o, p) => p, (o, p) => o >= 8, used, 0, 18);
-      if (!legsB) legsB = search(poolB, 5, (o, p) => p, (o, p) => o >= 6, used, 1, 18);
-      if (!legsB) legsB = search(pool, 5, (o, p) => p, null, used, 1, 18);
-      if (legsB) add('B 串 · 搏组（5串1）', legsB, 'bold', 0.3);
+      // B 搏组：5 关 ≥8 / 6 关 ≥12
+      let b5 = search(pool, 5, (o, p) => p, (o, p) => o >= 8, used, 1, 18);
+      if (!b5) b5 = search(pool, 5, (o, p) => p, (o, p) => o >= 6, used, 1, 18);
+      if (b5) { add('B 串 · 搏组（5串1）', b5, 'bold', stakeTotal * 0.20); b5.forEach(l => used.add(l.matchId)); }
 
-      // C 高赔：6 关，在命中率 ≥2% 的前提下最大化赔率
-      const usedC = new Set([...used, ...(legsB || []).map(l => l.matchId)]);
-      let legsC = search(pool, 6, (o, p) => o, (o, p) => p >= 0.02, usedC, 1, 18);
-      if (!legsC) legsC = search(pool, 6, (o, p) => o, (o, p) => p >= 0.01, usedC, 2, 18);
-      if (!legsC) legsC = search(pool, 5, (o, p) => o, null, usedC, 2, 18);
-      if (legsC) add('C 串 · 高赔组（' + legsC.length + '串1）', legsC, 'value', 0.2);
+      let b6 = search(pool, 6, (o, p) => p, (o, p) => o >= 12, used, 1, 18);
+      if (!b6) b6 = search(pool, 6, (o, p) => p, (o, p) => o >= 9, used, 1, 18);
+      if (b6) add('B 串 · 搏组（6串1）', b6, 'bold', stakeTotal * 0.15);
+
+      // C 高赔：6 关，命中率 ≥1.5% 前提下拉满赔率（允许与上面复用场次，独立一注）
+      let c6 = search(pool, 6, (o, p) => o, (o, p) => p >= 0.01, null, 0, 18);
+      if (!c6) c6 = search(pool, 6, (o, p) => o, (o, p) => p >= 0.005, null, 0, 18);
+      if (!c6) c6 = search(pool, 6, (o, p) => o, (o, p) => p >= 0.002, null, 0, 18);
+      if (c6) add('C 串 · 高赔组（6串1）', c6, 'value', stakeTotal * 0.10);
     } else if (pool.length >= 2) {
-      // 场次不够时降级组单，并如实标注
       const legs = pool.slice(0, Math.min(MAX_LEGS, pool.length));
-      add('串关（当日仅 ' + legs.length + ' 场可用）', legs, 'steady', 0.8);
+      add('串关（可下注场次仅 ' + legs.length + ' 场）', legs, 'steady', stakeTotal * 0.8);
     }
 
     // R154 让平全天限流
@@ -1332,7 +1348,8 @@ h1, h2, h3, p { margin: 0; }
       stakeTotal: outSlips.reduce((a, s) => a + s.stake, 0),
       evTotal: round(outSlips.reduce((a, s) => a + s.ev, 0), 2),
       returnTotal: round(outSlips.reduce((a, s) => a + s.returnIfHit, 0), 2),
-      note: '按你的设置组 4-6 关：稳单保证总赔率 ≥3，搏单 ≥8。关数越多返还率越低（4 关约 68%，6 关约 60%），请按仓位控制。'
+      bettable: pool.length,
+      note: '按开赛时间过滤（距开赛 <20 分钟不计入）；每注 2 元，金额均为偶数。A 稳 5/6 关两档，B 搏 5/6 关，C 高赔 6 关，可任选其一或多注。'
     };
     return { slips: outSlips, summary: summary, singles: singles.slice(0, 4) };
   }
@@ -1654,6 +1671,11 @@ h1, h2, h3, p { margin: 0; }
   function starStr(n) { return '★'.repeat(n) + '☆'.repeat(Math.max(0, 5 - n)); }
   function money(x) { return '¥' + Number(x).toFixed(0); }
   function timeOf(t) { return String(t || '').slice(0, 5); }
+  function kickoffOf(m) {
+    const t = String(m.time || '00:00:00');
+    return Date.parse(m.date + 'T' + (t.length === 5 ? t + ':00' : t) + '+08:00');
+  }
+  function isStarted(m) { const k = kickoffOf(m); return !isNaN(k) && k <= Date.now(); }
   function rankOf(r) { const d = String(r || '').replace(/[^0-9]/g, ''); return d ? '#' + d : ''; }
   function weekdayOf(dateStr) {
     const w = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -1952,13 +1974,17 @@ h1, h2, h3, p { margin: 0; }
       return '';
     };
     const pickCls = !p ? 'bad' : (m.tag === '推荐' ? '' : (m.tag === '观察' ? 'warn' : 'bad'));
+    const started = isStarted(m);
+    const tagHtml = started
+      ? '<span class="tag 已开赛">已开赛</span>'
+      : '<span class="tag ' + tagCls + '">' + tagCls + '</span>';
     return '' +
       '<article class="card" data-id="' + m.id + '">' +
         '<div class="m-top">' +
           '<span class="num">' + esc(m.num) + '</span>' +
           '<span class="lg">' + esc(m.league) + '</span>' +
           '<span class="tm">' + esc((m.date || '').slice(5)) + ' ' + esc(timeOf(m.time)) + '</span>' +
-          '<span class="tag ' + tagCls + '">' + tagCls + '</span>' +
+          tagHtml +
         '</div>' +
         '<div class="teams">' +
           '<span class="home">' + esc(m.home) + '</span><span class="vs">VS</span>' +
@@ -2041,6 +2067,7 @@ h1, h2, h3, p { margin: 0; }
           '<div class="slip-stat"><b>' + pct(s.prob, 1) + '</b><span>模型命中率</span></div>' +
           '<div class="slip-stat"><b>' + money(s.returnIfHit) + '</b><span>命中回报</span></div>' +
         '</div>' +
+        '<div class="slip-note">每注 2 元 · 建议投入 ' + money(s.stake) + '（' + (s.stake / 2) + ' 注 / 倍） · ' + s.legs.length + ' 关</div>' +
         '<div class="checks">' + Object.keys(s.checks || {}).map(k => {
           const v = s.checks[k];
           return '<span class="ck ' + (v.pass ? '' : (v.warn ? 'warn' : 'fail')) + '" title="' + esc(v.text) + '">' +
@@ -2084,6 +2111,7 @@ h1, h2, h3, p { margin: 0; }
       lines.push(l.num + ' ' + l.home + ' vs ' + l.away + '  选【' + l.label + '】 ' + od(l.odds));
     });
     lines.push('总赔 ' + od(s.oddsProduct) + '｜命中回报 ' + money(s.returnIfHit) + '｜模型命中率 ' + pct(s.prob, 1));
+    lines.push('每注 2 元，建议投入 ' + money(s.stake) + '（' + (s.stake / 2) + ' 注/倍）');
     lines.push('（由竞彩预测台按规则生成，仅供参考）');
     const text = lines.join('\n');
     if (navigator.clipboard && window.isSecureContext) {
