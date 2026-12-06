@@ -250,6 +250,59 @@ h1, h2, h3, p { margin: 0; }
 .ck.fail { background: #241a10; color: #d8a55a; border-color: #4a3818; }
 .ck.warn { background: #241a10; color: #d8a55a; border-color: #4a3818; }
 
+/* ---------- 紧凑赔率行 ---------- */
+.odds-line { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px; }
+.ood {
+  display: flex; align-items: baseline; gap: 4px;
+  background: #0f1620; border: 1px solid var(--line); border-radius: 9px;
+  padding: 6px 8px;
+}
+.ood i { font-style: normal; font-size: 10.5px; color: var(--muted); }
+.ood b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.ood em { font-style: normal; font-size: 10px; color: #5f7186; margin-left: auto; }
+.ood.on { border-color: #2c6b45; background: #0e1d15; }
+.ood.on b { color: #6ee7a0; }
+
+.lets-line {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 6px; font-size: 11px; color: var(--muted);
+}
+.lets-line .ll-tag {
+  padding: 1px 7px; border-radius: 6px; background: #202b38; color: #9fb2c9;
+}
+.lets-line .ll b { color: #c8d6e8; font-variant-numeric: tabular-nums; }
+.lets-line .ll.on b { color: #6ee7a0; }
+.inj-badge {
+  margin-left: auto; padding: 1px 7px; border-radius: 6px;
+  background: #2a1518; color: #f87171; border: 1px solid #6b2a2a; font-size: 10px;
+}
+
+/* ---------- 伤停录入 ---------- */
+.inj-auto {
+  margin-bottom: 8px; padding: 9px 11px; border-radius: 10px;
+  background: #1c1410; border: 1px solid #4a2c18; font-size: 12px; line-height: 1.6;
+}
+.inj-auto-row { color: #f3c08a; }
+.inj-auto-row b { color: #ffb454; margin-right: 4px; }
+.inj-auto-row span { color: #b98d5f; font-size: 11px; }
+
+.inj-box {
+  background: #0f1620; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px;
+}
+.inj-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+.inj-label { width: 42px; font-size: 12px; color: var(--muted); }
+.inj-btn {
+  flex: 1 1 0; padding: 6px 0; border-radius: 8px; font-size: 11.5px;
+  background: #141d28; border: 1px solid #243040; color: #9fb2c9;
+}
+.inj-btn.on { background: #2a1518; border-color: #6b2a2a; color: #f87171; font-weight: 600; }
+.inj-input {
+  width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 9px;
+  background: #131c26; border: 1px solid #243040; color: var(--text); font-size: 12px;
+}
+.inj-tip { margin-top: 6px; font-size: 10.5px; color: #6f8aa3; line-height: 1.5; }
+
 /* ---------- 昨日战报 ---------- */
 .review {
   background: var(--surface); border: 1px solid var(--line);
@@ -1109,6 +1162,26 @@ h1, h2, h3, p { margin: 0; }
         : '可查区间内无交锋记录'
     };
 
+    // ===== 伤停 / 场外情报（R10 / R125，手动录入）=====
+    const inj = ctx.injury;
+    if (inj) {
+      const homeLv = inj.home || 0, awayLv = inj.away || 0;
+      if (homeLv > 0) {
+        add('R10', '主队伤停', 'h', -(0.6 * homeLv),
+          '主队关键球员伤停 ' + homeLv + ' 档（R125 位置权重：门将-2 / 中卫-1.5 / 后腰-1 / 前锋-0.5）');
+      }
+      if (awayLv > 0) {
+        add('R10', '客队伤停', 'a', -(0.6 * awayLv),
+          '客队关键球员伤停 ' + awayLv + ' 档（R125 位置权重：门将-2 / 中卫-1.5 / 后腰-1 / 前锋-0.5）');
+      }
+      if (inj.note) notes.push('场外/情报：' + inj.note);
+      checks.R10 = {
+        label: '伤停',
+        pass: true,
+        text: '主队 ' + (homeLv || '无') + ' / 客队 ' + (awayLv || '无') + (inj.note ? ' · ' + inj.note : '')
+      };
+    }
+
     // 方向打分
     const cand = [];
     function push(side, label, odds, p, marketP, kind) {
@@ -1471,7 +1544,8 @@ h1, h2, h3, p { margin: 0; }
       const vs = parseInt(m.visit_score, 10);
       if (isNaN(hs) || isNaN(vs)) continue;
       if (!m.home_team || !m.visit_team) continue;
-      rows.push([date, m.home_team, m.visit_team, hs, vs]);
+      rows.push([date, m.home_team, m.visit_team, hs, vs,
+                 m.home_id ? String(m.home_id) : '', m.visit_id ? String(m.visit_id) : '']);
     }
     return rows;
   }
@@ -1524,6 +1598,7 @@ h1, h2, h3, p { margin: 0; }
   function buildIndex(rows) {
     const byName = new Map();
     const byFirst = new Map();
+    const idByName = new Map();
     const push = (key, g) => {
       if (RESERVE.test(key)) return;
       if (!byName.has(key)) {
@@ -1539,8 +1614,19 @@ h1, h2, h3, p { margin: 0; }
       const hk = normName(r[1]), ak = normName(r[2]);
       if (hk) push(hk, Object.assign({ side: 'h' }, game));
       if (ak) push(ak, Object.assign({ side: 'a' }, game));
+      if (r[5]) idByName.set(hk, r[5]);
+      if (r[6]) idByName.set(ak, r[6]);
     }
-    return { byName: byName, byFirst: byFirst };
+    return { byName: byName, byFirst: byFirst, idByName: idByName };
+  }
+
+  function teamIdOf(index, names) {
+    if (!index || !index.idByName) return null;
+    for (const n of names) {
+      const key = resolveName(index, n);
+      if (key && index.idByName.has(key)) return index.idByName.get(key);
+    }
+    return null;
   }
 
   function isSubseq(short, long) {
@@ -1648,8 +1734,154 @@ h1, h2, h3, p { margin: 0; }
 
   root.JCHistory = {
     ensure: ensure, buildIndex: buildIndex, formOf: formOf, h2hOf: h2hOf,
-    normName: normName, parseDay: parseDay, resolveName: resolveName
+    normName: normName, parseDay: parseDay, resolveName: resolveName, teamIdOf: teamIdOf
   };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* 伤停自动获取：球队名单 -> 主力球员 -> 伤病记录
+ * 数据源：db.qiumibao.com（直播吧数据站，CORS 允许 *）
+ * 策略（方案 A）：每队按身价/出场取前 5 人查伤病，避免一天上千次请求。
+ */
+(function (root) {
+  'use strict';
+
+  const DB = 'https://db.qiumibao.com/f/index/';
+  const LS_TEAM = 'jc_team_v1_';     // 球队名单缓存（按 teamId）
+  const LS_PID = 'jc_pid_v1_';       // 球员伤病缓存（按 pid）
+  const LS_MATCH = 'jc_inj_v2_';     // 每场比赛结果（按日期）
+  const KEY_PLAYERS = 5;
+  const CONC = 4;
+
+  function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+
+  async function getJson(url) {
+    const res = await fetch(url, { cache: 'force-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  function money(v) {
+    if (!v) return 0;
+    const s = String(v).replace(/[^\d.]/g, '');
+    const n = parseFloat(s) || 0;
+    return /[万亿]/.test(String(v)) ? n * 1e8 : n;
+  }
+
+  // 名单：按身价、出场排序取前 N
+  async function roster(teamId, keyPlayers) {
+    const ck = LS_TEAM + teamId;
+    const cached = lsGet(ck, null);
+    if (cached && Date.now() - cached.ts < 3 * 864e5) return cached.players;
+    const d = await getJson(DB + 'team?_platform=web&id=' + teamId);
+    const ps = (d && d.players) || [];
+    const list = ps
+      .filter(p => p && p.id && p.name)
+      .map(p => ({
+        id: String(p.id), name: p.name, position: p.position || '',
+        value: money(p.value), games: parseInt(p.games_played, 10) || 0
+      }))
+      .sort((a, b) => (b.value - a.value) || (b.games - a.games))
+      .slice(0, keyPlayers || KEY_PLAYERS);
+    lsSet(ck, { ts: Date.now(), players: list });
+    return list;
+  }
+
+  // 球员伤病：只保留「当前仍在伤停期内」的
+  async function injuries(playerId) {
+    const ck = LS_PID + playerId;
+    const cached = lsGet(ck, null);
+    if (cached && Date.now() - cached.ts < 6 * 3600e3) return cached.list;
+    const d = await getJson(DB + 'player?_platform=web&pid=' + playerId);
+    const arr = (d && (d.injury || d.injury_history)) || [];
+    const now = Date.now() / 1000;
+    const list = [];
+    for (const it of arr) {
+      const st = parseInt(it.start_time, 10);
+      const en = parseInt(it.end_time, 10);
+      if (!st || !en) continue;
+      if (en < now - 86400) continue;            // 已康复
+      if (st > now + 5 * 86400) continue;        // 还没开始
+      list.push({ injury: it.injury || '', start: st, end: en, days: it.days || '' });
+    }
+    lsSet(ck, { ts: Date.now(), list: list });
+    return list;
+  }
+
+  async function pool(tasks, limit, onTick) {
+    let i = 0;
+    const workers = new Array(Math.min(limit, tasks.length)).fill(0).map(async () => {
+      while (i < tasks.length) {
+        const k = i++;
+        try { await tasks[k](); } catch (e) {}
+        if (onTick) onTick();
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  /* matches: [{id, home, away, homeAll, awayAll}]
+   * resolveTeamId(names) -> teamId | null
+   */
+  async function collect(matches, resolveTeamId, onProgress) {
+    const today = new Date().toISOString().slice(0, 10);
+    const ck = LS_MATCH + today;
+    const cached = lsGet(ck, null);
+    if (cached && Date.now() - cached.ts < 3 * 3600e3) return cached.byMatch;
+
+    const rows = matches.slice(0, 60);
+    const teamIds = new Map();     // matchId -> [hid, aid]
+    for (const m of rows) {
+      const hid = resolveTeamId([m.homeAll, m.home]);
+      const aid = resolveTeamId([m.awayAll, m.away]);
+      if (hid && aid) teamIds.set(m.id, [hid, aid]);
+    }
+
+    // 1) 拉名单
+    const uniqTeams = [...new Set([...teamIds.values()].flat())];
+    let done = 0;
+    const totalSteps = uniqTeams.length + teamIds.size * KEY_PLAYERS * 2;
+    await pool(uniqTeams.map(tid => async () => {
+      try { await roster(tid); } catch (e) {}
+      done++; if (onProgress) onProgress(done, totalSteps);
+    }), CONC);
+
+    // 2) 按场次查主力伤病
+    const byMatch = {};
+    const tasks = [];
+    for (const m of rows) {
+      const ids = teamIds.get(m.id);
+      if (!ids) continue;
+      const [hid, aid] = ids;
+      byMatch[m.id] = { home: [], away: [], auto: true };
+      const run = async (tid, side) => {
+        let rosterList = [];
+        try { rosterList = await roster(tid) || []; } catch (e) { return; }
+        for (const p of rosterList) {
+          try {
+            const inj = await injuries(p.id);
+            if (inj.length) {
+              byMatch[m.id][side].push({
+                name: p.name, position: p.position,
+                injury: inj[0].injury, end: inj[0].end
+              });
+            }
+          } catch (e) {}
+          done++; if (onProgress) onProgress(done, totalSteps);
+        }
+      };
+      tasks.push(() => run(hid, 'home'));
+      tasks.push(() => run(aid, 'away'));
+    }
+    await pool(tasks, CONC);
+
+    lsSet(ck, { ts: Date.now(), byMatch: byMatch });
+    return byMatch;
+  }
+
+  root.JCInjury = { collect: collect, roster: roster, injuries: injuries };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -1670,7 +1902,8 @@ h1, h2, h3, p { margin: 0; }
   const S = {
     date: todayStr(), stake: 100, data: null, raw: [], filter: 'all', tab: 'today',
     loading: false, source: '', fetchedAt: '', warning: '',
-    histIndex: null, histMsg: '', histLoading: false, scoreMap: null
+    histIndex: null, histMsg: '', histLoading: false, scoreMap: null,
+    injury: {}, injuryAuto: {}, injLoading: false, injDone: false
   };
 
   // ---------------- helpers ----------------
@@ -1809,6 +2042,23 @@ h1, h2, h3, p { margin: 0; }
         prev = { ts: prevSnap.ts, line: it.line, had: it.had, hhad: it.hhad };
       }
       let ctx = {};
+      const man = (S.injury || {})[m.matchId];
+      const auto = (S.injuryAuto || {})[m.matchId];
+      let lvH = man ? (man.home || 0) : 0;
+      let lvA = man ? (man.away || 0) : 0;
+      let note = man ? (man.note || '') : '';
+      if (auto) {
+        const hi = auto.home || [], ai = auto.away || [];
+        lvH = Math.max(lvH, Math.min(3, hi.length));
+        lvA = Math.max(lvA, Math.min(3, ai.length));
+        if (!note) {
+          const bits = [];
+          if (hi.length) bits.push('主队伤：' + hi.map(x => x.name + '（' + (x.position || '') + '）').join('、'));
+          if (ai.length) bits.push('客队伤：' + ai.map(x => x.name + '（' + (x.position || '') + '）').join('、'));
+          note = bits.join('；');
+        }
+      }
+      if (lvH || lvA || note) ctx.injury = { home: lvH, away: lvA, note: note };
       if (hist && window.JCHistory) {
         const H = window.JCHistory;
         const hNames = [m.homeAll, m.home].filter(Boolean);
@@ -1851,6 +2101,10 @@ h1, h2, h3, p { margin: 0; }
       parlaySummary: par.summary, stats: stats
     };
   }
+
+  const LS_INJ = 'jc_injury_v1';
+  function loadInjury() { return lsGet(LS_INJ, {}); }
+  function saveInjury(map) { lsSet(LS_INJ, map); }
 
   const LS_SLIPS = 'jc_slips_v1_';
 
@@ -1949,6 +2203,44 @@ h1, h2, h3, p { margin: 0; }
     return html;
   }
 
+  // 自动抓伤停（方案 A：每队主力前 5 人）
+  async function startInjuries() {
+    if (!window.JCInjury || !S.histIndex || S.injLoading || S.injDone) return;
+    S.injLoading = true;
+    try {
+      const map = await window.JCInjury.collect(S.data.matches, function (names) {
+        return window.JCHistory.teamIdOf(S.histIndex, names);
+      }, function (done, total) {
+        S.histMsg = '正在获取伤停 ' + done + '/' + total;
+        renderBanner();
+      });
+      S.injuryAuto = map || {};
+      S.injDone = true;
+      S.histMsg = '';
+      const snaps = readSnaps(S.date);
+      S.data = computeDay(S.raw, snaps.length ? snaps[0] : null);
+      renderAll();
+      toast('伤停数据已更新');
+    } catch (e) {
+      S.histMsg = '伤停获取失败：' + ((e && e.message) || e);
+      renderBanner();
+    } finally {
+      S.injLoading = false;
+    }
+  }
+
+  function injAutoBlock(m) {
+    const a = (S.injuryAuto || {})[m.id];
+    if (!a || (!(a.home || []).length && !(a.away || []).length)) return '';
+    const line = (arr, label) => {
+      if (!arr || !arr.length) return '';
+      return '<div class="inj-auto-row"><b>' + label + '</b>' +
+        arr.map(x => esc(x.name) + '<span>（' + esc(x.position || '') + ' · ' + esc(x.injury || '伤') + '）</span>').join('、') +
+        '</div>';
+    };
+    return '<div class="inj-auto">' + line(a.home, '主队') + line(a.away, '客队') + '</div>';
+  }
+
   async function loadDay(force) {
     if (S.loading) return;
     S.loading = true;
@@ -2009,6 +2301,7 @@ h1, h2, h3, p { margin: 0; }
       btn.classList.remove('spin');
     }
     if (S.raw && S.raw.length) startHistory();
+    if (S.histIndex) startInjuries();
   }
 
   // ---------------- render ----------------
@@ -2050,6 +2343,7 @@ h1, h2, h3, p { margin: 0; }
         renderAll();
       }
       if (idx.rows.length) toast('近期战绩已加载：' + idx.rows.length + ' 场');
+      startInjuries();
     } catch (e) {
       S.histMsg = '近期战绩加载失败：' + ((e && e.message) || e);
       renderBanner();
@@ -2082,6 +2376,18 @@ h1, h2, h3, p { margin: 0; }
     });
   }
 
+  function injBadge(m) {
+    const r = (S.injury || {})[m.id] || {};
+    const a = (S.injuryAuto || {})[m.id] || {};
+    const h = Math.max(r.home || 0, (a.home || []).length);
+    const aw = Math.max(r.away || 0, (a.away || []).length);
+    if (!h && !aw) return '';
+    const bits = [];
+    if (h) bits.push('主伤' + h);
+    if (aw) bits.push('客伤' + aw);
+    return '<span class="inj-badge">' + bits.join(' / ') + '</span>';
+  }
+
   function matchCard(m) {
     const p = m.pick;
     const tagCls = m.tag || '回避';
@@ -2094,6 +2400,10 @@ h1, h2, h3, p { margin: 0; }
       if (d <= -0.03) return ' <span class="down">▼' + (Math.abs(d) * 100).toFixed(0) + '%</span>';
       return '';
     };
+    const ood = (label, val, prob, side, prevVal) =>
+      '<span class="ood ' + (p && p.side === side ? 'on' : '') + '">' +
+        '<i>' + label + '</i><b>' + od(val) + arrow(val, prevVal) + '</b><em>' + pct(prob) + '</em>' +
+      '</span>';
     const pickCls = !p ? 'bad' : (m.tag === '推荐' ? '' : (m.tag === '观察' ? 'warn' : 'bad'));
     const started = isStarted(m);
     const tagHtml = started
@@ -2111,17 +2421,17 @@ h1, h2, h3, p { margin: 0; }
           '<span class="home">' + esc(m.home) + '</span><span class="vs">VS</span>' +
           '<span class="away">' + esc(m.away) + '</span>' +
         '</div>' +
-        '<div class="odds-head"><span>胜平负</span><span>' + rankOf(m.homeRank) + ' / ' + (rankOf(m.awayRank) || '-') + '</span></div>' +
-        '<div class="odds3">' +
-          '<div class="oi ' + (p && p.side === 'h' ? 'hot' : '') + '"><b>' + od(had.h) + arrow(had.h, prevHad.h) + '</b><span>胜 ' + pct(m.probs.h) + '</span></div>' +
-          '<div class="oi ' + (p && p.side === 'd' ? 'hot' : '') + '"><b>' + od(had.d) + arrow(had.d, prevHad.d) + '</b><span>平 ' + pct(m.probs.d) + '</span></div>' +
-          '<div class="oi ' + (p && p.side === 'a' ? 'hot' : '') + '"><b>' + od(had.a) + arrow(had.a, prevHad.a) + '</b><span>负 ' + pct(m.probs.a) + '</span></div>' +
+        '<div class="odds-line">' +
+          ood('胜', had.h, m.probs.h, 'h', prevHad.h) +
+          ood('平', had.d, m.probs.d, 'd', prevHad.d) +
+          ood('负', had.a, m.probs.a, 'a', prevHad.a) +
         '</div>' +
-        '<div class="odds-head"><span>让球 <span class="let-line">' + (m.line > 0 ? '+' : '') + m.line + '</span></span><span>让胜 / 让平 / 让负</span></div>' +
-        '<div class="odds3">' +
-          '<div class="oi ' + (p && p.side === 'lh' ? 'hot' : '') + '"><b>' + od(hh.h) + '</b><span>' + pct(m.letProbs.h) + '</span></div>' +
-          '<div class="oi ' + (p && p.side === 'ld' ? 'hot' : '') + '"><b>' + od(hh.d) + '</b><span>' + pct(m.letProbs.d) + '</span></div>' +
-          '<div class="oi ' + (p && p.side === 'la' ? 'hot' : '') + '"><b>' + od(hh.a) + '</b><span>' + pct(m.letProbs.a) + '</span></div>' +
+        '<div class="lets-line">' +
+          '<span class="ll-tag">让' + (m.line > 0 ? '+' : '') + m.line + '</span>' +
+          '<span class="ll ' + (p && p.side === 'lh' ? 'on' : '') + '">让胜 <b>' + od(hh.h) + '</b></span>' +
+          '<span class="ll ' + (p && p.side === 'ld' ? 'on' : '') + '">让平 <b>' + od(hh.d) + '</b></span>' +
+          '<span class="ll ' + (p && p.side === 'la' ? 'on' : '') + '">让负 <b>' + od(hh.a) + '</b></span>' +
+          injBadge(m) +
         '</div>' +
         '<div class="pickrow">' +
           '<span class="picklab ' + pickCls + '">' + (p ? esc(p.label) : '无推荐') + '</span>' +
@@ -2299,6 +2609,52 @@ h1, h2, h3, p { margin: 0; }
         : '<div class="note">未触发近况/交锋类规则（样本不足 4 场或无交锋）</div>');
   }
 
+  function setInjury(id, side, lv) {
+    const map = S.injury || {};
+    const rec = map[id] || {};
+    rec[side] = lv;
+    map[id] = rec;
+    S.injury = map;
+    saveInjury(map);
+    refreshAfterInjury(id);
+  }
+
+  function setInjuryNote(id, text) {
+    const map = S.injury || {};
+    const rec = map[id] || {};
+    rec.note = String(text || '').slice(0, 60);
+    map[id] = rec;
+    S.injury = map;
+    saveInjury(map);
+  }
+
+  function refreshAfterInjury(id) {
+    if (!S.raw || !S.raw.length) return;
+    const snaps = readSnaps(S.date);
+    S.data = computeDay(S.raw, snaps.length ? snaps[0] : null);
+    renderList();
+    renderParlay();
+    openSheet(id);
+    toast('已更新情报，重新计算');
+  }
+
+  function injuryBlock(m) {
+    const rec = (S.injury || {})[m.id] || {};
+    const row = (side, label) => {
+      const cur = rec[side] || 0;
+      return '<div class="inj-row"><span class="inj-label">' + label + '</span>' +
+        [0, 1, 2, 3].map(lv =>
+          '<button class="inj-btn ' + (cur === lv ? 'on' : '') + '" data-inj="' + m.id + '|' + side + '|' + lv + '">' +
+          (lv === 0 ? '无' : lv === 1 ? '轻' : lv === 2 ? '关键' : '严重') + '</button>').join('') +
+        '</div>';
+    };
+    return '<div class="inj-box">' +
+      row('home', '主队') + row('away', '客队') +
+      '<input class="inj-input" id="injNote" maxlength="60" placeholder="场外因素备注：主力门将停赛 / 三天两赛 / 换帅" value="' + esc(rec.note || '') + '">' +
+      '<div class="inj-tip">按 R125 折算：轻≈-0.6 分、关键≈-1.2 分、严重≈-1.8 分；只影响本机分析，不上传</div>' +
+      '</div>';
+  }
+
   function openSheet(id) {
     const m = (S.data.matches || []).find(x => x.id === id);
     if (!m) return;
@@ -2365,6 +2721,10 @@ h1, h2, h3, p { margin: 0; }
         '<div class="oi"><b>' + od(m.odds.hhad.a) + '</b><span>让负 ' + pct(m.letProbs.a) + '</span></div>' +
       '</div>' +
 
+      '<div class="d-section">伤停 / 场外情报</div>' +
+      injAutoBlock(m) +
+      injuryBlock(m) +
+
       '<div class="d-section">信号明细（利好 ' + pro.length + ' · 利空 ' + con.length + '）</div>' +
       pro.map(sigRow).join('') + con.map(sigRow).join('') +
       ((!pro.length && !con.length) ? '<div class="note">无触发规则</div>' : '') +
@@ -2384,6 +2744,18 @@ h1, h2, h3, p { margin: 0; }
 
     document.getElementById('sheet').hidden = false;
     document.body.style.overflow = 'hidden';
+
+    document.querySelectorAll('#sheetBody [data-inj]').forEach(function (btn) {
+      btn.onclick = function () {
+        const parts = btn.dataset.inj.split('|');
+        setInjury(Number(parts[0]), parts[1], Number(parts[2]));
+      };
+    });
+    const noteEl = document.getElementById('injNote');
+    if (noteEl) {
+      noteEl.onchange = function () { setInjuryNote(m.id, noteEl.value); };
+      noteEl.onblur = function () { setInjuryNote(m.id, noteEl.value); };
+    }
   }
 
   function closeSheet() {
@@ -2470,6 +2842,7 @@ h1, h2, h3, p { margin: 0; }
   document.addEventListener('DOMContentLoaded', () => {
     const savedStake = lsGet(LS_STAKE, 100);
     if (savedStake) S.stake = savedStake;
+    S.injury = loadInjury() || {};
 
     document.getElementById('refreshBtn').onclick = () => loadDay(true);
 
